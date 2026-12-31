@@ -1,0 +1,24 @@
+#!/usr/bin/perl
+# 混音設定的存檔和叫回。混音器會叫它，也可以自己在終端機用：
+#   mix names          列出存過的
+#   mix save 名稱      把現在的設定存起來
+#   mix load 名稱      叫回來。最後加 48v 才會打開記下來的 48V
+#   mix delete 名稱    刪掉一份
+use strict; use warnings; use utf8; use FindBin; use lib $FindBin::RealBin;
+use Encode qw(decode encode); use File::Path qw(make_path); use JSON::PP (); use Unicode::Normalize qw(NFC); use UAD;
+binmode STDOUT, ':utf8'; binmode STDERR, ':utf8'; my ($cmd, @a) = map { NFC(decode('UTF-8', $_)) } @ARGV; $cmd ||= '';
+my $DIR = $ENV{APOLLO_MIXER_HOME} || "$ENV{HOME}/Library/Application Support/Apollo Mixer"; my $J = JSON::PP->new->utf8->canonical; my $LAST = '叫回之前的設定';
+sub path { my $n = shift; $n =~ s/[\/:\x00-\x1f]/ /g; $n =~ s/^[\s.]+|\s+$//g; $n = substr $n, 0, 60; die "要給一個名稱\n" unless length $n; return ($n, encode('UTF-8', "$DIR/$n.json")) }
+sub store { my ($n, $s) = @_; my $f = (path($n))[1]; make_path($DIR, { mode => 0700 }); open my $h, '>:raw', "$f.new" or die "存不進去\n"; print {$h} $J->encode($s) or die "存不進去\n"; close $h or die "存不進去\n"; rename "$f.new", $f or die "存不進去\n" }
+my %do = (
+    names => sub { opendir my $h, $DIR or return ''; return join "\n", sort map { NFC(decode('UTF-8', $_)) =~ /^([^.].*)\.json$/ ? $1 : () } readdir $h },
+    save => sub { my ($n) = path("@a"); store($n, UAD->new->state); return "存好了：$n。" },
+    load => sub {
+        my $p = @a > 1 && lc $a[-1] eq '48v' ? pop @a : 0; my ($n, $f) = path("@a"); open my $h, '<:raw', $f or return "沒有這份設定：$n。"; local $/; my $s = eval { $J->decode(<$h>) }; return "這份設定壞了：$n。" unless ref $s eq 'HASH' && $s->{set} && $s->{fx};
+        my $u = UAD->new; my $now = $u->state; return "這份設定是另一種 Apollo 存的，沒有換。" if ($s->{device} // '') ne ($now->{device} // '');
+        store($LAST, $now) unless $n eq $LAST; my ($bad, $v) = $u->restore($s, $p); my $t = "換成 $n 了。"; $t .= '有 ' . @$bad . ' 項沒有完全照原樣。' if @$bad; print STDERR "$_\n" for @$bad;
+        $t .= '48V 沒有自動打開：' . join('、', @$v) . '。' if @$v; return $t;
+    },
+    delete => sub { my ($n, $f) = path("@a"); return unlink($f) ? "刪掉了：$n。" : "沒有這份設定：$n。" },
+);
+my $t = eval { ($do{$cmd} || sub { "指令：names 列出、save 存、load 叫回、delete 刪掉，後面加名稱。" })->() }; if (!defined $t) { $t = $@; $t =~ s/ at \S+ line \d+.*//s; chomp $t; print "$t。\n"; exit 1 } print "$t\n";

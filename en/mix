@@ -1,0 +1,24 @@
+#!/usr/bin/perl
+# Saves and loads mixer settings. The mixer runs it, and it also works in Terminal:
+#   mix names          lists what is saved
+#   mix save NAME      saves the current settings
+#   mix load NAME      loads them. 48V that was saved as on is switched on only if you add 48v at the end
+#   mix delete NAME    deletes one
+use strict; use warnings; use utf8; use FindBin; use lib $FindBin::RealBin;
+use Encode qw(decode encode); use File::Path qw(make_path); use JSON::PP (); use Unicode::Normalize qw(NFC); use UAD;
+binmode STDOUT, ':utf8'; binmode STDERR, ':utf8'; my ($cmd, @a) = map { NFC(decode('UTF-8', $_)) } @ARGV; $cmd ||= '';
+my $DIR = $ENV{APOLLO_MIXER_HOME} || "$ENV{HOME}/Library/Application Support/Apollo Mixer"; my $J = JSON::PP->new->utf8->canonical; my $LAST = 'Before last load';
+sub path { my $n = shift; $n =~ s/[\/:\x00-\x1f]/ /g; $n =~ s/^[\s.]+|\s+$//g; $n = substr $n, 0, 60; die "A name is needed\n" unless length $n; return ($n, encode('UTF-8', "$DIR/$n.json")) }
+sub store { my ($n, $s) = @_; my $f = (path($n))[1]; make_path($DIR, { mode => 0700 }); open my $h, '>:raw', "$f.new" or die "Could not save\n"; print {$h} $J->encode($s) or die "Could not save\n"; close $h or die "Could not save\n"; rename "$f.new", $f or die "Could not save\n" }
+my %do = (
+    names => sub { opendir my $h, $DIR or return ''; return join "\n", sort map { NFC(decode('UTF-8', $_)) =~ /^([^.].*)\.json$/ ? $1 : () } readdir $h },
+    save => sub { my ($n) = path("@a"); store($n, UAD->new->state); return "Saved: $n." },
+    load => sub {
+        my $p = @a > 1 && lc $a[-1] eq '48v' ? pop @a : 0; my ($n, $f) = path("@a"); open my $h, '<:raw', $f or return "No such settings: $n."; local $/; my $s = eval { $J->decode(<$h>) }; return "These settings are damaged: $n." unless ref $s eq 'HASH' && $s->{set} && $s->{fx};
+        my $u = UAD->new; my $now = $u->state; return "These settings were saved on another Apollo model. Nothing was changed." if ($s->{device} // '') ne ($now->{device} // '');
+        store($LAST, $now) unless $n eq $LAST; my ($bad, $v) = $u->restore($s, $p); my $t = "$n loaded. "; $t .= 'Not exactly as saved: ' . @$bad . ' settings. ' if @$bad; print STDERR "$_\n" for @$bad;
+        $t .= '48V was not switched on: ' . join(', ', @$v) . '. ' if @$v; return $t;
+    },
+    delete => sub { my ($n, $f) = path("@a"); return unlink($f) ? "Deleted: $n." : "No such settings: $n." },
+);
+my $t = eval { ($do{$cmd} || sub { "Commands: names, save, load, delete, followed by a name." })->() }; if (!defined $t) { $t = $@; $t =~ s/ at \S+ line \d+.*//s; chomp $t; print "$t.\n"; exit 1 } print "$t\n";

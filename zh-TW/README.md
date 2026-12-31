@@ -60,4 +60,8 @@ English version: [en](../en/README.md)
 - `tests/fake_engine.pl`：假的引擎，測試時不會動到真的 Apollo。
 - 只能送 `get`、`set`、`subscribe`、`unsubscribe`。送別的指令會讓 UA Mixer Engine 當掉，重開後插件會不見。
 
+## 作者
+
+文謙 (Paul)，[LinkedIn](https://www.linkedin.com/in/paul-lo-145538410)。程式有問題請開 Issue。
+
 這不是 Universal Audio 的產品，跟該公司沒有關係。Apollo、UAD 和 Universal Audio 是他們的商標。

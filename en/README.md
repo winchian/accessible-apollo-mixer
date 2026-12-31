@@ -60,4 +60,8 @@ Run a Universal Audio Apollo on the Mac with VoiceOver. Channels, plug-ins, 48V 
 - `tests/fake_engine.pl`: a fake engine, so that tests never touch the real Apollo.
 - Send only `get`, `set`, `subscribe` and `unsubscribe`. Anything else crashes the UA Mixer Engine, and the plug-ins are gone when it restarts.
 
+## Author
+
+Paul Lo, [LinkedIn](https://www.linkedin.com/in/paul-lo-145538410). For problems with the program, please open an issue.
+
 This is not a Universal Audio product and is not connected with the company. Apollo, UAD and Universal Audio are their trademarks.
